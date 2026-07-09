@@ -92,6 +92,7 @@ if (hasOAuthConfig) {
   auth.configurePassport(process.env);
 } else {
   console.warn('[ops-agent] Google OAuth env vars missing — login disabled (dev mode)');
+  auth.registerSessionSerializers();
 }
 const requireAuth = auth.makeRequireAuth(process.env);
 
