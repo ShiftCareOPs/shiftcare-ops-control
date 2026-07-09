@@ -1,0 +1,4 @@
+# Railway builds this service with nixpacks. The agent shells out to `psql`
+# for warehouse queries, so the Postgres client must be present in the image.
+[phases.setup]
+aptPkgs = ["postgresql-client"]
