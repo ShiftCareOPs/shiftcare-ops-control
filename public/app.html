@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShiftCare Ops Agent</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">▮▯ ops-agent</div>
+      <button id="new-session" class="btn-new">+ New session</button>
+      <nav id="session-list" class="session-list"></nav>
+      <div class="sidebar-foot">
+        <span id="me" class="me"></span>
+        <a href="/auth/logout" class="logout">log out</a>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <span id="session-title" class="session-title">Select or create a session</span>
+        <span id="conn" class="conn" title="stream status">●</span>
+      </header>
+      <div id="thread" class="thread">
+        <div class="empty-hint" id="empty-hint">
+          <p>» ShiftCare CS data-ops agent. Ask it to investigate data issues, cross-check
+          warehouse figures against HubSpot / ChartMogul / Mixpanel / Intercom / Recurly,
+          or run read-only diagnostics.</p>
+          <p class="dim">Phase 1 is read + diagnose only — no write actions.</p>
+        </div>
+      </div>
+      <form id="composer" class="composer">
+        <textarea id="input" rows="2" placeholder="Ask the agent… (Enter to send, Shift+Enter for newline)"></textarea>
+        <button id="send" type="submit">send ⏎</button>
+      </form>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
