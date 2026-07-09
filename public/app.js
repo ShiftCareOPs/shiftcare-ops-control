@@ -187,11 +187,22 @@ els.input.addEventListener('keydown', (e) => {
   }
 });
 
+// ---- DB status banner ----
+
+async function refreshDbBanner() {
+  try {
+    const { db } = await api('/api/status');
+    document.getElementById('db-banner').hidden = db !== 'down';
+  } catch { /* transient; next poll updates the banner */ }
+}
+
 // ---- boot ----
 
 (async function boot() {
   const me = await api('/api/me');
   els.me.textContent = me.email;
+  await refreshDbBanner();
+  setInterval(refreshDbBanner, 30_000);
   await loadSessions();
   if (sessions.length) await selectSession(sessions[0].id);
 })().catch(err => console.error('boot failed:', err));

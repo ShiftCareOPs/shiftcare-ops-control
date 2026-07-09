@@ -27,6 +27,14 @@ deploys, warehouse writes, source-API writes, and spending money.
   boot. Every tool call the agent makes writes an `oa_audit` row (append-only
   from the app's perspective). Without `DATABASE_URL` the server falls back
   to an in-memory store — dev only; production refuses to start without a DB.
+- **DB resilience** — an unreachable Postgres degrades the service instead of
+  taking it down: boot succeeds, login works, chat keeps running with
+  sessions/messages/audit held in memory only, the UI shows a "warehouse DB
+  unreachable — this conversation won't be saved" banner, and `/healthz`
+  returns HTTP 200 `{status:'degraded', db:'down'}` (so Railway doesn't
+  restart-loop). A timer (`DB_RETRY_INTERVAL_MS`, default 30s) retries the DB
+  and restores persistence when it recovers; data written while degraded
+  stays in memory only.
 - **Resume** — each ops session stores the SDK's session id and resumes it
   natively on the next message. If resume fails (e.g. a container restart
   wiped the SDK's on-disk session), the server replays the stored message

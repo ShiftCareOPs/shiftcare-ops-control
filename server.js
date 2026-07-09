@@ -23,6 +23,7 @@ const passport = require('passport');
 
 const auth = require('./lib/auth');
 const { createPgStore, createMemoryStore } = require('./lib/store');
+const { createResilientStore } = require('./lib/resilient-store');
 const { createEventHub } = require('./lib/events');
 const { createAgent } = require('./lib/agent');
 const { runChatTurn } = require('./lib/chat');
@@ -41,7 +42,13 @@ let store;
 if (process.env.DATABASE_URL) {
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
-  store = createPgStore(pool);
+  // Idle-client errors are emitted on the pool; unhandled they crash the
+  // process. The resilient wrapper handles per-query failures — just log.
+  pool.on('error', err => console.error('[ops-agent] pg pool error:', err.message));
+  store = createResilientStore({
+    pgStore: createPgStore(pool),
+    retryIntervalMs: Number(process.env.DB_RETRY_INTERVAL_MS) || 30_000,
+  });
 } else {
   console.warn('[ops-agent] DATABASE_URL not set — using in-memory store (dev only, nothing persists)');
   store = createMemoryStore();
@@ -98,14 +105,13 @@ const requireAuth = auth.makeRequireAuth(process.env);
 
 // ----- routes: health + auth -----
 
+// Always 200: a down warehouse DB degrades the service (in-memory fallback),
+// it does not take it down — Railway must not restart-loop on it.
 app.get('/healthz', async (req, res) => {
   const uptime = Math.round(process.uptime());
-  try {
-    await store.ping();
-    res.json({ status: 'ok', db: store.kind === 'pg' ? 'ok' : 'memory', uptime });
-  } catch (err) {
-    res.status(503).json({ status: 'error', db: 'error', error: err.message, uptime });
-  }
+  await store.ping(); // resilient/memory stores never throw here
+  const db = store.dbState();
+  res.json({ status: db === 'down' ? 'degraded' : 'ok', db, uptime });
 });
 
 app.get('/auth/google', (req, res, next) => {
@@ -156,6 +162,12 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/me', requireAuth, (req, res) => {
   res.json({ email: req.user.email, name: req.user.name, picture: req.user.picture });
+});
+
+// Used by the UI to show the "DB unreachable" banner while degraded.
+app.get('/api/status', requireAuth, async (req, res) => {
+  await store.ping();
+  res.json({ db: store.dbState() });
 });
 
 app.get('/api/sessions', requireAuth, async (req, res) => {
