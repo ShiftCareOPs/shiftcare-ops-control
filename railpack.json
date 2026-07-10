@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "node",
+  "buildAptPackages": ["postgresql-client", "git"],
+  "deploy": {
+    "aptPackages": ["postgresql-client", "git"]
+  },
+  "steps": {
+    "install": {
+      "commands": ["...", "npm i -g @railway/cli"]
+    }
+  }
+}

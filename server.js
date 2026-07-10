@@ -29,6 +29,7 @@ const { createAgent } = require('./lib/agent');
 const { runChatTurn } = require('./lib/chat');
 const { buildScrubberFromEnv } = require('./lib/scrubber');
 const { createRateLimiter, limitFromEnv } = require('./lib/ratelimit');
+const { createApprovalManager, DEFAULT_TIMEOUT_MS } = require('./lib/approvals');
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3100;
@@ -58,6 +59,10 @@ const hub = createEventHub();
 const agent = createAgent(process.env);
 const scrub = buildScrubberFromEnv(process.env);
 const rateLimiter = createRateLimiter({ limit: limitFromEnv(process.env) });
+const approvals = createApprovalManager({
+  store,
+  timeoutMs: Number(process.env.APPROVAL_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
+});
 const runningTurns = new Set(); // session ids with a turn in flight
 
 function loadSystemPrompt() {
@@ -183,8 +188,31 @@ app.post('/api/sessions', requireAuth, async (req, res) => {
 app.get('/api/sessions/:id/messages', requireAuth, async (req, res) => {
   const session = await store.getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
-  res.json({ session, messages: await store.listMessages(session.id) });
+  res.json({
+    session,
+    messages: await store.listMessages(session.id),
+    approvals: await store.listApprovals(session.id),
+  });
 });
+
+// ----- routes: approvals (Phase 2) -----
+
+async function decideApprovalRoute(req, res, status) {
+  const id = String(req.params.id || '');
+  const row = await approvals.decide(id, status, req.user.email);
+  if (!row) {
+    // Not pending in THIS process: already decided, expired, or unknown.
+    const existing = await store.getApproval(id);
+    if (!existing) return res.status(404).json({ error: 'Approval not found' });
+    return res.status(409).json({ error: `Approval is already ${existing.status}`, approval: existing });
+  }
+  // No SSE publish here: resolving the promise makes the in-turn permission
+  // gate emit approval_decided to every subscriber.
+  res.json({ approval: row });
+}
+
+app.post('/api/approvals/:id/approve', requireAuth, (req, res) => decideApprovalRoute(req, res, 'approved'));
+app.post('/api/approvals/:id/deny', requireAuth, (req, res) => decideApprovalRoute(req, res, 'denied'));
 
 app.get('/api/chat/stream', requireAuth, async (req, res) => {
   const session = await store.getSession(String(req.query.sessionId || ''));
@@ -215,7 +243,7 @@ app.post('/api/chat', requireAuth, async (req, res) => {
   res.status(202).json({ ok: true, streaming: true });
 
   runChatTurn({
-    store, agent, scrub, hub, session,
+    store, agent, scrub, hub, session, approvals,
     userEmail: req.user.email,
     text: trimmed.slice(0, 20000),
     systemPrompt: loadSystemPrompt(),
@@ -230,8 +258,26 @@ app.post('/api/chat', requireAuth, async (req, res) => {
 
 // ----- boot -----
 
+// Provable toolbelt: the Phase-1 image silently lacked psql (Railway's
+// default builder is Railpack now, which ignores nixpacks.toml). This log
+// line makes every deploy show exactly which agent tools are on PATH.
+function logToolAvailability() {
+  const { execFileSync } = require('child_process');
+  const report = ['psql', 'railway', 'git'].map(bin => {
+    try {
+      const out = execFileSync(bin, ['--version'], { timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString().split('\n')[0].trim();
+      return `${bin}=OK (${out})`;
+    } catch {
+      return `${bin}=MISSING`;
+    }
+  });
+  console.log(`[ops-agent] toolbelt: ${report.join(' | ')}`);
+}
+
 async function main() {
   await store.init();
+  logToolAvailability();
   app.listen(PORT, () => {
     console.log(`[ops-agent] listening on :${PORT} (store=${store.kind}, agent=${agent.kind})`);
   });

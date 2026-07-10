@@ -4,8 +4,11 @@ Web console for a Claude data-ops agent. The CS team logs in with Google
 (strict email allowlist) and chats with an agent that has shell + web access
 inside its container, with the team's data-source credentials in the
 environment — warehouse Postgres, HubSpot, ChartMogul, Mixpanel, Intercom,
-Recurly. **Phase 1 is read + diagnose only** — the system prompt forbids
-deploys, warehouse writes, source-API writes, and spending money.
+Recurly. **Phase 2: read + diagnose runs freely; write actions exist but
+every one pauses on a human approval card** (Approve/Deny buttons in the
+chat) before it executes. Two things are hard-denied without asking anyone:
+commands targeting a Railway project other than c0ab8727, and Railway SSH
+key management.
 
 ## How it works
 
@@ -39,6 +42,25 @@ deploys, warehouse writes, source-API writes, and spending money.
   natively on the next message. If resume fails (e.g. a container restart
   wiped the SDK's on-disk session), the server replays the stored message
   history into a fresh SDK session.
+- **Permission gate (Phase 2)** — the SDK's `canUseTool` callback routes
+  every tool call through `lib/command-policy.js`, a pure classifier:
+  `allow` (read-only: SELECT-only `psql`, `curl` GETs, `railway
+  logs/status/variables`, git reads, coreutils) runs immediately; `approve`
+  (deploys, non-SELECT SQL, mutating HTTP, `Write`, `git push`, installs,
+  anything unrecognized — fail-closed) persists an `oa_approvals` row,
+  renders an approval card over SSE, and parks the agent until an
+  allowlisted human clicks Approve/Deny (`APPROVAL_TIMEOUT_MS`, default 10
+  min, then auto-deny as `expired`); `deny` (other Railway projects, SSH
+  keys) is refused without asking. Requests and decisions (with the
+  decider's email) both land in `oa_audit`. Approvals work in degraded
+  (in-memory) mode too — the pending wait lives in-process.
+- **Railway toolbelt** — the image ships `psql`, `git`, and the `railway`
+  CLI (`railpack.json`; see the deploy section for why not nixpacks.toml).
+  With a project-scoped `RAILWAY_TOKEN` env var the CLI needs no login and
+  is bound to the ultra-mega-dashboard project — `railway whoami`, `railway
+  status`, `railway up` etc. just work. Boot logs print
+  `[ops-agent] toolbelt: psql=… | railway=… | git=…` so every deploy proves
+  what is actually on PATH.
 - **Safety** — sessions are per-user but visible to all allowlisted users
   (small trusted team). A regex-free literal scrubber replaces the exact
   values of secret env vars (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASSWORD*`,
@@ -54,9 +76,11 @@ deploys, warehouse writes, source-API writes, and spending money.
 | `GET /auth/google[/callback]` | — | OAuth flow |
 | `GET /app` | ✓ | chat console |
 | `GET /api/sessions` / `POST /api/sessions` | ✓ | list / create sessions |
-| `GET /api/sessions/:id/messages` | ✓ | session history |
+| `GET /api/sessions/:id/messages` | ✓ | session history (messages + approvals) |
 | `POST /api/chat` | ✓ | run one agent turn (202; output arrives via SSE) |
-| `GET /api/chat/stream?sessionId=` | ✓ | SSE: `delta`, `tool`, `assistant_message`, `error`, `done` |
+| `POST /api/approvals/:id/approve` | ✓ | approve a pending tool call (records the decider) |
+| `POST /api/approvals/:id/deny` | ✓ | deny a pending tool call |
+| `GET /api/chat/stream?sessionId=` | ✓ | SSE: `delta`, `tool`, `approval_required`, `approval_decided`, `policy_deny`, `assistant_message`, `error`, `done` |
 | `GET /healthz` | — | `{status, db, uptime}` |
 
 ## Local dev
@@ -81,19 +105,33 @@ npm test                   # node --test; no DB or network needed
 
 1. In Railway project `ultra-mega-dashboard` (c0ab8727): **New Service → this
    repo**, root directory `ops-agent/`.
-2. `nixpacks.toml` installs `postgresql-client` so the agent can use `psql`.
+2. **Builder note:** Railway's default builder is now **Railpack**, which
+   silently ignores `nixpacks.toml` — that is why the Phase-1 image was
+   missing `psql` despite declaring `postgresql-client`. `railpack.json`
+   now carries the toolbelt (`deploy.aptPackages: postgresql-client + git`,
+   plus `npm i -g @railway/cli` in the install step); `nixpacks.toml` is
+   kept in sync in case the service's builder is explicitly set to
+   Nixpacks. Verify via the boot log line `[ops-agent] toolbelt: …` — all
+   three binaries must report OK.
 3. Set env vars per `.env.example`. Use the project Postgres **private
    network** URL for `DATABASE_URL`.
+   - `RAILWAY_TOKEN` — **project-scoped** token (Railway → project →
+     Settings → Tokens), environment `production`. With it set, the
+     `railway` CLI inside the container needs no `railway login`/`link` and
+     is bound to this project only. Never use an account-level token.
+   - `APPROVAL_TIMEOUT_MS` — optional; how long an approval card waits for
+     a human before auto-denying as expired (default 600000 = 10 min).
 4. Add `<BASE_URL>/auth/google/callback` to the Google OAuth client's
    authorized redirect URIs.
-5. First boot creates the `oa_*` tables automatically.
+5. First boot creates/updates the `oa_*` tables automatically (including
+   `oa_approvals`).
 6. Live smoke (needs real `ANTHROPIC_API_KEY`) happens at deploy — the local
    suite covers everything around the agent loop with a mock.
 
-## Phase 2 roadmap (stub)
+## Phase 2 shipped / roadmap
 
-- Approval buttons for write actions: agent proposes a mutation, a second
-  allowlisted human approves in the UI before it executes.
-- Railway deploy tool + GitHub PAT so the agent can ship reviewed fixes.
+- ✅ Approval gate: classifier + approval cards + audit + timeout.
+- ✅ Railway toolbelt: CLI in image, project-scoped token, provable boot log.
 - Runbook auto-sync (runbooks editable in the UI / synced from a repo).
 - Per-session cost tracking surfaced in the UI.
+- GitHub PAT so the agent can ship reviewed fixes end-to-end.

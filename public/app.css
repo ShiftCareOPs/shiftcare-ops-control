@@ -143,6 +143,72 @@ a { color: var(--accent); }
 .tool-line .tool-name { color: #e8c66c; }
 .error-line { color: var(--err); font-size: 13px; padding-left: 14px; }
 
+/* ---- approval cards (Phase 2) ---- */
+.approval-card {
+  max-width: 860px;
+  border: 1px solid #e8c66c;
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: rgba(232, 198, 108, 0.07);
+  padding: 12px 14px;
+}
+.approval-card .approval-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #e8c66c;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+}
+.approval-card .approval-meta { color: var(--dim); letter-spacing: 0; }
+.approval-card pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.approval-actions { display: flex; gap: 10px; align-items: center; }
+.approval-actions button {
+  font-family: var(--mono);
+  font-size: 13px;
+  border-radius: 6px;
+  padding: 7px 22px;
+  cursor: pointer;
+}
+.approval-actions button:disabled { opacity: 0.35; cursor: default; }
+.btn-approve {
+  background: rgba(56, 232, 160, 0.1);
+  border: 1px solid var(--accent-dim);
+  color: var(--accent);
+}
+.btn-approve:hover:not(:disabled) { background: rgba(56, 232, 160, 0.2); }
+.btn-deny {
+  background: rgba(255, 107, 107, 0.1);
+  border: 1px solid #a04545;
+  color: var(--err);
+}
+.btn-deny:hover:not(:disabled) { background: rgba(255, 107, 107, 0.2); }
+.approval-state { font-size: 12.5px; }
+
+.approval-card.approved { border-color: var(--accent-dim); background: rgba(56, 232, 160, 0.05); }
+.approval-card.approved .approval-head { color: var(--accent); }
+.approval-card.approved .approval-state { color: var(--accent); }
+.approval-card.denied { border-color: #a04545; background: rgba(255, 107, 107, 0.05); }
+.approval-card.denied .approval-head { color: var(--err); }
+.approval-card.denied .approval-state { color: var(--err); }
+.approval-card.expired { border-color: var(--border); background: var(--bg-panel); }
+.approval-card.expired .approval-head { color: var(--dim); }
+.approval-card.expired .approval-state { color: var(--dim); }
+
 /* ---- composer ---- */
 .composer {
   display: flex;

@@ -54,13 +54,25 @@ function renderSessionList() {
 }
 
 async function selectSession(id) {
-  const { session, messages } = await api(`/api/sessions/${encodeURIComponent(id)}/messages`);
+  const { session, messages, approvals } = await api(`/api/sessions/${encodeURIComponent(id)}/messages`);
   currentSession = session;
   els.title.textContent = session.title;
   renderSessionList();
   els.thread.innerHTML = '';
   streamingEl = null;
-  for (const m of messages) appendMessage(m.role, m.content);
+  // Interleave messages and approval cards chronologically.
+  const items = [
+    ...messages.map(m => ({ at: new Date(m.created_at).getTime(), kind: 'msg', m })),
+    ...(approvals || []).map(a => ({ at: new Date(a.created_at).getTime(), kind: 'approval', a })),
+  ].sort((x, y) => x.at - y.at);
+  for (const it of items) {
+    if (it.kind === 'msg') appendMessage(it.m.role, it.m.content);
+    else appendApprovalCard({
+      id: it.a.id, tool: it.a.tool, commandText: it.a.command_text,
+      requestedBy: it.a.requested_by, status: it.a.status,
+      decidedBy: it.a.decided_by, createdAt: it.a.created_at,
+    });
+  }
   connectStream(session.id);
   scrollToBottom();
 }
@@ -111,6 +123,88 @@ function scrollToBottom() {
   els.thread.scrollTop = els.thread.scrollHeight;
 }
 
+// ---- approval cards (Phase 2) ----
+
+function fmtClock(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function appendApprovalCard(a) {
+  const card = document.createElement('div');
+  card.className = 'approval-card';
+  card.dataset.approvalId = a.id;
+
+  const head = document.createElement('div');
+  head.className = 'approval-head';
+  const title = document.createElement('span');
+  title.textContent = `⚠ APPROVAL REQUIRED — ${a.tool}`;
+  const meta = document.createElement('span');
+  meta.className = 'approval-meta';
+  meta.textContent = `requested by ${a.requestedBy || 'agent'} · ${fmtClock(a.createdAt)}`;
+  head.appendChild(title);
+  head.appendChild(meta);
+  card.appendChild(head);
+
+  const pre = document.createElement('pre');
+  pre.textContent = a.commandText || '';
+  card.appendChild(pre);
+
+  const actions = document.createElement('div');
+  actions.className = 'approval-actions';
+  const btnApprove = document.createElement('button');
+  btnApprove.className = 'btn-approve';
+  btnApprove.textContent = 'Approve';
+  const btnDeny = document.createElement('button');
+  btnDeny.className = 'btn-deny';
+  btnDeny.textContent = 'Deny';
+  const state = document.createElement('span');
+  state.className = 'approval-state';
+  actions.appendChild(btnApprove);
+  actions.appendChild(btnDeny);
+  actions.appendChild(state);
+  card.appendChild(actions);
+
+  const decideFn = (verb) => async () => {
+    btnApprove.disabled = btnDeny.disabled = true;
+    try {
+      await api(`/api/approvals/${encodeURIComponent(a.id)}/${verb}`, { method: 'POST' });
+      // Final state is rendered by the approval_decided SSE event.
+    } catch (err) {
+      state.textContent = err.message;
+      btnApprove.disabled = btnDeny.disabled = false;
+    }
+  };
+  btnApprove.onclick = decideFn('approve');
+  btnDeny.onclick = decideFn('deny');
+
+  els.thread.appendChild(card);
+  if (a.status && a.status !== 'pending') {
+    setApprovalState(a.id, a.status, a.decidedBy);
+  }
+  return card;
+}
+
+function setApprovalState(id, status, decidedBy) {
+  const card = els.thread.querySelector(`.approval-card[data-approval-id="${CSS.escape(id)}"]`);
+  if (!card) return;
+  card.classList.remove('approved', 'denied', 'expired');
+  card.classList.add(status);
+  const head = card.querySelector('.approval-head span');
+  const state = card.querySelector('.approval-state');
+  for (const b of card.querySelectorAll('.approval-actions button')) b.disabled = true;
+  if (status === 'approved') {
+    if (head) head.textContent = '✓ APPROVED';
+    if (state) state.textContent = `approved by ${decidedBy || 'a reviewer'} · ${fmtClock()}`;
+  } else if (status === 'denied') {
+    if (head) head.textContent = '✕ DENIED';
+    if (state) state.textContent = `denied by ${decidedBy || 'a reviewer'} · ${fmtClock()}`;
+  } else if (status === 'expired') {
+    if (head) head.textContent = '◌ EXPIRED';
+    if (state) state.textContent = 'no decision before the timeout — auto-denied';
+  }
+}
+
 // ---- SSE stream ----
 
 function connectStream(sessionId) {
@@ -142,6 +236,12 @@ function handleStreamEvent(ev) {
     streamingEl.appendChild(document.createTextNode(ev.text));
   } else if (ev.type === 'tool') {
     appendToolLine(ev.tool, ev.summary);
+  } else if (ev.type === 'approval_required') {
+    appendApprovalCard(ev.approval);
+  } else if (ev.type === 'approval_decided') {
+    setApprovalState(ev.approval.id, ev.approval.status, ev.approval.decidedBy);
+  } else if (ev.type === 'policy_deny') {
+    appendErrorLine(`policy blocked ${ev.tool}: ${ev.reason}`);
   } else if (ev.type === 'assistant_message') {
     // Replace the streamed bubble with the final text (they should match,
     // but the persisted content is canonical).
