@@ -258,6 +258,11 @@ app.post('/api/chat', requireAuth, async (req, res) => {
 
 // ----- boot -----
 
+// The Railway CLI ships as an app dependency (npm -g installs don't survive
+// into Railpack's runtime image), so node_modules/.bin must be on PATH for
+// the agent's bash subprocesses to find `railway`.
+process.env.PATH = `${path.join(__dirname, 'node_modules', '.bin')}${path.delimiter}${process.env.PATH || ''}`;
+
 // Provable toolbelt: the Phase-1 image silently lacked psql (Railway's
 // default builder is Railpack now, which ignores nixpacks.toml). This log
 // line makes every deploy show exactly which agent tools are on PATH.
