@@ -139,6 +139,41 @@ a { color: var(--accent); }
 .msg.assistant.streaming::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
+/* ---- processing ticker ---- */
+.ticker {
+  max-width: 860px;
+  border-left: 2px solid var(--accent-dim);
+  padding: 6px 12px;
+  color: var(--dim);
+}
+.ticker-row { display: flex; align-items: center; gap: 10px; }
+.ticker-dots { display: inline-flex; gap: 4px; }
+.ticker-dots i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: ticker-pulse 1.2s ease-in-out infinite;
+}
+.ticker-dots i:nth-child(2) { animation-delay: 0.2s; }
+.ticker-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes ticker-pulse {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+.ticker-status { font-size: 13px; }
+.ticker-elapsed { color: var(--accent-dim); font-size: 12px; }
+.ticker-tool {
+  margin-top: 4px;
+  padding-left: 23px;
+  color: #e8c66c;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tool-line { color: var(--dim); font-size: 12.5px; padding-left: 14px; }
 .tool-line .tool-name { color: #e8c66c; }
 .error-line { color: var(--err); font-size: 13px; padding-left: 14px; }

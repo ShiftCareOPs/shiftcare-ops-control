@@ -54,10 +54,11 @@ function renderSessionList() {
 }
 
 async function selectSession(id) {
-  const { session, messages, approvals } = await api(`/api/sessions/${encodeURIComponent(id)}/messages`);
+  const { session, messages, approvals, turnRunning } = await api(`/api/sessions/${encodeURIComponent(id)}/messages`);
   currentSession = session;
   els.title.textContent = session.title;
   renderSessionList();
+  removeTicker();
   els.thread.innerHTML = '';
   streamingEl = null;
   // Interleave messages and approval cards chronologically.
@@ -74,6 +75,13 @@ async function selectSession(id) {
     });
   }
   connectStream(session.id);
+  // Reload/reconnect mid-turn: the server knows a turn is in flight even
+  // though we missed its earlier events — show the ticker from here on.
+  els.send.disabled = !!turnRunning;
+  if (turnRunning) {
+    const pending = (approvals || []).some(a => a.status === 'pending');
+    showTicker(pending ? 'waiting for approval…' : 'thinking…');
+  }
   scrollToBottom();
 }
 
@@ -121,6 +129,67 @@ function appendErrorLine(message) {
 
 function scrollToBottom() {
   els.thread.scrollTop = els.thread.scrollHeight;
+}
+
+// ---- processing ticker ----
+// Covers the silent gaps in a turn: before the first streamed output, between
+// tool calls, and while parked on an approval. Removed on the 'done' event.
+
+let ticker = null; // { el, statusEl, elapsedEl, toolEl, timer }
+
+function showTicker(status) {
+  if (!ticker) {
+    const el = document.createElement('div');
+    el.className = 'ticker';
+
+    const row = document.createElement('div');
+    row.className = 'ticker-row';
+    const dots = document.createElement('span');
+    dots.className = 'ticker-dots';
+    for (let i = 0; i < 3; i++) dots.appendChild(document.createElement('i'));
+    const statusEl = document.createElement('span');
+    statusEl.className = 'ticker-status';
+    const elapsedEl = document.createElement('span');
+    elapsedEl.className = 'ticker-elapsed';
+    elapsedEl.textContent = '0s';
+    row.appendChild(dots);
+    row.appendChild(statusEl);
+    row.appendChild(elapsedEl);
+    el.appendChild(row);
+
+    const toolEl = document.createElement('div');
+    toolEl.className = 'ticker-tool';
+    toolEl.hidden = true;
+    el.appendChild(toolEl);
+
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      elapsedEl.textContent = `${Math.floor((Date.now() - startedAt) / 1000)}s`;
+    }, 1000);
+    ticker = { el, statusEl, elapsedEl, toolEl, timer };
+  }
+  ticker.statusEl.textContent = status || ticker.statusEl.textContent || 'thinking…';
+  ticker.el.hidden = false;
+  els.thread.appendChild(ticker.el); // (re)appending keeps it below the latest content
+}
+
+function setTickerTool(text) {
+  if (!ticker) return;
+  ticker.toolEl.textContent = text || '';
+  ticker.toolEl.hidden = !text;
+}
+
+// Deltas are streaming into the bubble — the ticker hides but keeps its clock,
+// so it reappears with the right elapsed time if more tool calls follow.
+function hideTicker() {
+  if (ticker) ticker.el.hidden = true;
+}
+
+function removeTicker() {
+  if (!ticker) return;
+  clearInterval(ticker.timer);
+  ticker.el.remove();
+  ticker = null;
 }
 
 // ---- approval cards (Phase 2) ----
@@ -229,6 +298,8 @@ function handleStreamEvent(ev) {
     return;
   }
   if (ev.type === 'delta') {
+    hideTicker();
+    setTickerTool('');
     if (!streamingEl) {
       streamingEl = appendMessage('assistant', '');
       streamingEl.classList.add('streaming');
@@ -236,12 +307,18 @@ function handleStreamEvent(ev) {
     streamingEl.appendChild(document.createTextNode(ev.text));
   } else if (ev.type === 'tool') {
     appendToolLine(ev.tool, ev.summary);
+    showTicker('thinking…');
+    setTickerTool(`running: ${ev.summary || ev.tool}`);
   } else if (ev.type === 'approval_required') {
     appendApprovalCard(ev.approval);
+    showTicker('waiting for approval…');
+    setTickerTool('');
   } else if (ev.type === 'approval_decided') {
     setApprovalState(ev.approval.id, ev.approval.status, ev.approval.decidedBy);
+    showTicker('thinking…');
   } else if (ev.type === 'policy_deny') {
     appendErrorLine(`policy blocked ${ev.tool}: ${ev.reason}`);
+    if (ticker) showTicker(); // keep it below the error line; turn continues
   } else if (ev.type === 'assistant_message') {
     // Replace the streamed bubble with the final text (they should match,
     // but the persisted content is canonical).
@@ -250,9 +327,13 @@ function handleStreamEvent(ev) {
   } else if (ev.type === 'user_message') {
     // Another allowlisted user (or another tab) sent a message in this session.
     appendMessage('user', ev.content);
+    showTicker('thinking…');
+    els.send.disabled = true;
   } else if (ev.type === 'error') {
     appendErrorLine(ev.message);
+    if (ticker) showTicker(); // 'done' follows a terminal error and removes it
   } else if (ev.type === 'done') {
+    removeTicker();
     if (streamingEl) { streamingEl.classList.remove('streaming'); streamingEl = null; }
     els.send.disabled = false;
   }
@@ -268,6 +349,7 @@ els.composer.onsubmit = async (e) => {
   els.input.value = '';
   els.send.disabled = true;
   appendMessage('user', text);
+  showTicker('thinking…');
   scrollToBottom();
   try {
     await api('/api/chat', {
@@ -275,6 +357,7 @@ els.composer.onsubmit = async (e) => {
       body: JSON.stringify({ sessionId: currentSession.id, text }),
     });
   } catch (err) {
+    removeTicker();
     appendErrorLine(err.message);
     els.send.disabled = false;
   }

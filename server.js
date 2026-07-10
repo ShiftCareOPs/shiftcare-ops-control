@@ -192,6 +192,7 @@ app.get('/api/sessions/:id/messages', requireAuth, async (req, res) => {
     session,
     messages: await store.listMessages(session.id),
     approvals: await store.listApprovals(session.id),
+    turnRunning: runningTurns.has(session.id),
   });
 });
 
@@ -295,4 +296,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app };
+module.exports = { app, runningTurns };
