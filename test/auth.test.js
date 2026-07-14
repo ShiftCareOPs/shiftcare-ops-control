@@ -2,61 +2,52 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const passport = require('passport');
 
-const { parseAllowedEmails, emailAllowed, collectProductionConfigIssues } = require('../lib/auth');
+const { emailAllowed, isEnvAdmin, normalizeEmail, configurePassport, makeAuthMiddleware } = require('../lib/auth');
 
-test('parseAllowedEmails: splits, trims, lowercases', () => {
-  assert.deepEqual(
-    parseAllowedEmails(' Paul@ShiftCare.com , jane@shiftcare.com,  ops@example.org '),
-    ['paul@shiftcare.com', 'jane@shiftcare.com', 'ops@example.org']
-  );
+const config = {
+  allowedDomain: 'shiftcare.com',
+  adminEmails: ['paul@shiftcare.com', 'scott@shiftcare.com', 'chris@shiftcare.com'],
+  googleClientId: 'client-id',
+  googleClientSecret: 'client-secret',
+  baseUrl: 'https://ops.shiftcaretools.online',
+};
+
+test('email allowance is an exact, case-insensitive domain boundary', () => {
+  assert.equal(emailAllowed(' Person@ShiftCare.com ', config), true);
+  assert.equal(emailAllowed('person@sub.shiftcare.com', config), false);
+  assert.equal(emailAllowed('person@evilshiftcare.com', config), false);
+  assert.equal(emailAllowed('person@@shiftcare.com', config), false);
+  assert.equal(emailAllowed('@shiftcare.com', config), false);
+  assert.equal(emailAllowed('paul@outside.example', { ...config, adminEmails: ['paul@outside.example'] }), false);
+  assert.equal(normalizeEmail(' A@B.COM '), 'a@b.com');
+  assert.equal(isEnvAdmin('PAUL@SHIFTCARE.COM', config), true);
 });
 
-test('parseAllowedEmails: drops empties and non-email junk', () => {
-  assert.deepEqual(parseAllowedEmails('paul@shiftcare.com,,shiftcare.com, ,'), ['paul@shiftcare.com']);
-  assert.deepEqual(parseAllowedEmails(''), []);
-  assert.deepEqual(parseAllowedEmails(undefined), []);
-});
-
-test('emailAllowed: exact match, case-insensitive', () => {
-  const list = parseAllowedEmails('paul@shiftcare.com');
-  assert.equal(emailAllowed('paul@shiftcare.com', list), true);
-  assert.equal(emailAllowed('PAUL@SHIFTCARE.COM', list), true);
-  assert.equal(emailAllowed('  paul@shiftcare.com ', list), true);
-});
-
-test('emailAllowed: NO domain-wide access — other same-domain emails rejected', () => {
-  const list = parseAllowedEmails('paul@shiftcare.com');
-  assert.equal(emailAllowed('someoneelse@shiftcare.com', list), false);
-  assert.equal(emailAllowed('paul@shiftcare.com.evil.com', list), false);
-  assert.equal(emailAllowed('xpaul@shiftcare.com', list), false);
-});
-
-test('emailAllowed: empty/missing input rejected', () => {
-  const list = parseAllowedEmails('paul@shiftcare.com');
-  assert.equal(emailAllowed('', list), false);
-  assert.equal(emailAllowed(null, list), false);
-  assert.equal(emailAllowed(undefined, list), false);
-  assert.equal(emailAllowed('paul@shiftcare.com', undefined), false);
-});
-
-test('collectProductionConfigIssues: flags every missing critical var', () => {
-  const issues = collectProductionConfigIssues({});
-  const text = issues.join('\n');
-  for (const name of ['SESSION_SECRET', 'ALLOWED_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'BASE_URL', 'DATABASE_URL', 'ANTHROPIC_API_KEY']) {
-    assert.match(text, new RegExp(name), `expected an issue mentioning ${name}`);
-  }
-});
-
-test('collectProductionConfigIssues: clean config yields no issues', () => {
-  const issues = collectProductionConfigIssues({
-    SESSION_SECRET: 'x'.repeat(64),
-    ALLOWED_EMAILS: 'paul@shiftcare.com',
-    GOOGLE_CLIENT_ID: 'id',
-    GOOGLE_CLIENT_SECRET: 'secret',
-    BASE_URL: 'https://ops.example.com',
-    DATABASE_URL: 'postgres://u:p@h:5432/db',
-    ANTHROPIC_API_KEY: 'sk-ant-xxx',
+test('Google OAuth strategy uses exact callback, state, and PKCE', () => {
+  configurePassport({
+    config,
+    store: { upsertUser: async () => ({}) },
+    audit: { record: async () => ({}) },
   });
-  assert.deepEqual(issues, []);
+  const strategy = passport._strategy('google');
+  assert.equal(strategy._callbackURL, 'https://ops.shiftcaretools.online/auth/google/callback');
+  assert.equal(strategy._pkceMethod, 'S256');
+  assert.equal(strategy._stateStore.constructor.name, 'PKCESessionStore');
+});
+
+test('missing user rows revoke a non-env-admin signed session', async () => {
+  const { requireAuth } = makeAuthMiddleware({ config, store: { getUser: async () => null } });
+  const req = {
+    path: '/api/me', originalUrl: '/api/me', session: { passport: {} },
+    user: { email: 'former@shiftcare.com' }, isAuthenticated: () => true,
+  };
+  let status;
+  let body;
+  const res = { status(n) { status = n; return this; }, json(v) { body = v; return this; }, redirect() { throw new Error('unexpected redirect'); } };
+  await requireAuth(req, res, () => { throw new Error('unexpected next'); });
+  assert.equal(status, 401);
+  assert.match(body.error, /no longer provisioned/);
+  assert.equal(req.session, null);
 });

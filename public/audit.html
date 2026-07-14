@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit — ShiftCare Ops Console</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="page-body">
+  <header class="pagebar">
+    <div class="brand">▮▯ ops-console</div>
+    <nav class="topnav" data-nav></nav>
+    <div class="pagebar-right">
+      <span data-me class="me"></span>
+      <a href="/auth/logout" class="logout">log out</a>
+    </div>
+  </header>
+  <main class="page wide">
+    <section class="panel">
+      <h2>Audit trail</h2>
+      <p class="dim">Append-only record of every agent tool execution and admin action, attributed to the signed-in employee.</p>
+      <div class="field-row">
+        <input id="f-actor" class="field" type="text" placeholder="filter: actor email">
+        <input id="f-action" class="field" type="text" placeholder="filter: action prefix (e.g. tool. / admin.)">
+        <button id="f-apply" class="btn">apply</button>
+      </div>
+      <table class="tbl" id="audit-table">
+        <thead><tr><th>id</th><th>when</th><th>actor</th><th>action</th><th>detail</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button id="more" class="btn">load older</button>
+    </section>
+  </main>
+  <script src="/ops-common.js"></script>
+  <script src="/audit.js"></script>
+</body>
+</html>

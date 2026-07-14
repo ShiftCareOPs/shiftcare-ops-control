@@ -3,60 +3,54 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { summarizeToolInput, MAX_SUMMARY_LENGTH } = require('../lib/audit');
 const { createMemoryStore } = require('../lib/store');
+const { buildScrubber } = require('../lib/scrubber');
+const { buildRedactor } = require('../lib/redact');
+const { createAuditLog, MAX_PARAMS, MAX_TEXT } = require('../lib/audit');
 
-test('summarizeToolInput: bash commands surface as the command itself', () => {
-  assert.equal(
-    summarizeToolInput('Bash', { command: 'psql -c "SELECT 1"' }),
-    'psql -c "SELECT 1"'
-  );
-});
-
-test('summarizeToolInput: file writes show path + size, not content', () => {
-  const s = summarizeToolInput('Write', { file_path: '/tmp/agent-work/q.sql', content: 'SELECT * FROM x' });
-  assert.equal(s, '/tmp/agent-work/q.sql (15 chars)');
-  assert.ok(!s.includes('SELECT'), 'content must not leak into the summary');
-});
-
-test('summarizeToolInput: grep-style input shows pattern and path', () => {
-  assert.equal(summarizeToolInput('Grep', { pattern: 'churn', path: '/tmp/agent-work' }), 'churn in /tmp/agent-work');
-});
-
-test('summarizeToolInput: url input shows the url', () => {
-  assert.equal(summarizeToolInput('WebFetch', { url: 'https://api.chartmogul.com/v1/ping' }), 'https://api.chartmogul.com/v1/ping');
-});
-
-test('summarizeToolInput: unknown objects fall back to JSON', () => {
-  assert.equal(summarizeToolInput('Mystery', { a: 1 }), '{"a":1}');
-});
-
-test('summarizeToolInput: whitespace collapsed, long input truncated', () => {
-  const s = summarizeToolInput('Bash', { command: 'echo   ' + 'x'.repeat(2000) });
-  assert.ok(s.length <= MAX_SUMMARY_LENGTH);
-  assert.ok(s.endsWith('...'));
-  assert.ok(!/\n/.test(s));
-});
-
-test('summarizeToolInput: null/undefined input yields empty string', () => {
-  assert.equal(summarizeToolInput('Bash', null), '');
-  assert.equal(summarizeToolInput('Bash', undefined), '');
-});
-
-test('memory store: every addAudit call lands as a row, in order', async () => {
+test('audit writes attributable append-only rows with nested redaction', async () => {
+  const secret = 'literal-secret-value-123456';
   const store = createMemoryStore();
-  const session = await store.createSession({ title: 't', createdBy: 'paul@shiftcare.com' });
-  await store.addAudit({ sessionId: session.id, tool: 'Bash', inputSummary: 'psql -c "SELECT 1"' });
-  await store.addAudit({ sessionId: session.id, tool: 'WebFetch', inputSummary: 'https://x.test' });
-  const rows = await store.listAudit(session.id);
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].tool, 'Bash');
-  assert.equal(rows[0].input_summary, 'psql -c "SELECT 1"');
-  assert.equal(rows[1].tool, 'WebFetch');
+  const audit = createAuditLog({ store, redact: buildRedactor(buildScrubber([secret])) });
+  await audit.record({
+    actorEmail: 'PAUL@SHIFTCARE.COM', action: 'admin.test',
+    params: { nested: { token: secret }, sql: 'SELECT 1' },
+    confirmationText: `confirm ${secret}`,
+    result: `ok ${secret}`,
+  });
+  const rows = await store.listAudit({ limit: 10 });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].actor_email, 'paul@shiftcare.com');
+  assert.equal(rows[0].action, 'admin.test');
+  assert.equal(JSON.stringify(rows[0]).includes(secret), false);
+  assert.equal(rows[0].params.nested.token, '[redacted]');
+  assert.equal(typeof store.updateAudit, 'undefined');
+  assert.equal(typeof store.deleteAudit, 'undefined');
+});
+test('audit redacts before clipping so boundary fragments cannot leak', async () => {
+  const secret = 'boundary-secret-value-abcdef';
+  const store = createMemoryStore();
+  const audit = createAuditLog({ store, redact: buildRedactor(buildScrubber([secret])) });
+  await audit.record({
+    actorEmail: 'a@shiftcare.com', action: 'tool.test',
+    params: { padding: 'x'.repeat(MAX_PARAMS - 20), secret },
+    result: 'y'.repeat(MAX_TEXT - 4) + secret,
+  });
+  const [row] = await store.listAudit({ limit: 1 });
+  assert.equal(JSON.stringify(row).includes(secret), false);
+  assert.ok(JSON.stringify(row.params).length <= MAX_PARAMS + 100);
+  assert.ok(row.result.length <= MAX_TEXT + 30);
 });
 
-test('store exposes no update/delete for audit rows (append-only surface)', () => {
+test('audit list filtering and pagination are bounded', async () => {
   const store = createMemoryStore();
-  const auditMethods = Object.keys(store).filter(k => /audit/i.test(k));
-  assert.deepEqual(auditMethods.sort(), ['addAudit', 'listAudit']);
+  const audit = createAuditLog({ store, redact: s => s });
+  await audit.record({ actorEmail: 'a@shiftcare.com', action: 'tool.one' });
+  await audit.record({ actorEmail: 'b@shiftcare.com', action: 'admin.two' });
+  await audit.record({ actorEmail: 'a@shiftcare.com', action: 'tool.three' });
+  const rows = await store.listAudit({ actor: 'a@shiftcare.com', action: 'tool.', limit: 1 });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].action, 'tool.three');
+  const older = await store.listAudit({ beforeId: rows[0].id, limit: 10 });
+  assert.ok(older.every(r => r.id < rows[0].id));
 });

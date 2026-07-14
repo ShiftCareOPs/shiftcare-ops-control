@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — ShiftCare Ops Console</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="page-body">
+  <header class="pagebar">
+    <div class="brand">▮▯ ops-console</div>
+    <nav class="topnav" data-nav></nav>
+    <div class="pagebar-right">
+      <span data-me class="me"></span>
+      <a href="/auth/logout" class="logout">log out</a>
+    </div>
+  </header>
+  <main class="page">
+    <section class="panel">
+      <h2>Users &amp; roles</h2>
+      <p class="dim">Roles: member &lt; team_leader &lt; admin. ADMIN_EMAILS accounts are fixed admins (change the env var to alter them). Role changes require a typed confirmation and are audited.</p>
+      <table class="tbl" id="users-table">
+        <thead><tr><th>email</th><th>name</th><th>role</th><th>last login</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="field-row">
+        <input id="new-user-email" class="field" type="text" placeholder="pre-provision email@shiftcare.com">
+        <select id="new-user-role" class="field">
+          <option value="member">member</option>
+          <option value="team_leader">team_leader</option>
+          <option value="admin">admin</option>
+        </select>
+        <button id="new-user-add" class="btn">set role</button>
+      </div>
+      <div id="users-msg" class="msg-line"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Sealed credentials</h2>
+      <p class="dim">Write-only: values are sealed with AES-256-GCM the moment they are submitted and can never be read back through the UI or API. Overwrites and deletes require a typed confirmation.</p>
+      <div id="creds-disabled" class="msg-line warn" hidden>Credential store disabled — CRED_MASTER_KEY is not configured on this deployment.</div>
+      <table class="tbl" id="creds-table">
+        <thead><tr><th>name</th><th>version</th><th>updated</th><th>by</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="field-row">
+        <input id="cred-name" class="field" type="text" placeholder="name e.g. recurly_api_key" autocomplete="off">
+        <input id="cred-value" class="field grow" type="password" placeholder="secret value (sealed on submit)" autocomplete="new-password">
+        <button id="cred-save" class="btn">seal &amp; store</button>
+      </div>
+      <div id="creds-msg" class="msg-line"></div>
+    </section>
+  </main>
+  <script src="/ops-common.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>

@@ -3,40 +3,43 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ShiftCare Ops Agent</title>
+<title>ShiftCare Ops Console</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand">▮▯ ops-agent</div>
+      <div class="brand">▮▯ ops-console</div>
+      <nav class="topnav" data-nav></nav>
       <button id="new-session" class="btn-new">+ New session</button>
       <nav id="session-list" class="session-list"></nav>
+      <div class="quota-chip" data-quota></div>
       <div class="sidebar-foot">
-        <span id="me" class="me"></span>
+        <span data-me class="me"></span>
         <a href="/auth/logout" class="logout">log out</a>
       </div>
     </aside>
     <main class="main">
-      <div id="db-banner" class="db-banner" hidden>⚠ warehouse DB unreachable — this conversation won't be saved</div>
       <header class="topbar">
         <span id="session-title" class="session-title">Select or create a session</span>
         <span id="conn" class="conn" title="stream status">●</span>
       </header>
       <div id="thread" class="thread">
         <div class="empty-hint" id="empty-hint">
-          <p>» ShiftCare CS data-ops agent. Ask it to investigate data issues, cross-check
-          warehouse figures against HubSpot / ChartMogul / Mixpanel / Intercom / Recurly,
-          or run read-only diagnostics.</p>
-          <p class="dim">Phase 1 is read + diagnose only — no write actions.</p>
+          <p>» ShiftCare CS operations copilot. Ask about customers, churn, MRR, tickets,
+          deployment health — it queries the warehouse (read-only), checks Railway, and
+          reads the team runbooks.</p>
+          <p class="dim">Phase A agent tools are read-only: no deploys, no warehouse writes, and no external write actions.
+          Every tool call is attributed to you in the audit log.</p>
         </div>
       </div>
       <form id="composer" class="composer">
-        <textarea id="input" rows="2" placeholder="Ask the agent… (Enter to send, Shift+Enter for newline)"></textarea>
+        <textarea id="input" rows="2" placeholder="Ask the ops agent… (Enter to send, Shift+Enter for newline)"></textarea>
         <button id="send" type="submit">send ⏎</button>
       </form>
     </main>
   </div>
+  <script src="/ops-common.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

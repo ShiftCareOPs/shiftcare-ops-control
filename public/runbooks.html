@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runbooks — ShiftCare Ops Console</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="page-body">
+  <header class="pagebar">
+    <div class="brand">▮▯ ops-console</div>
+    <nav class="topnav" data-nav></nav>
+    <div class="pagebar-right">
+      <span data-me class="me"></span>
+      <a href="/auth/logout" class="logout">log out</a>
+    </div>
+  </header>
+  <main class="page split">
+    <section class="panel narrow">
+      <h2>Runbooks</h2>
+      <p class="dim">Team operational knowledge. The Phase A agent can read these before answering ops questions; edits made here are audited.</p>
+      <div id="rb-list" class="rb-list"></div>
+      <button id="rb-new" class="btn">+ new runbook</button>
+    </section>
+    <section class="panel grow">
+      <div class="field-row">
+        <input id="rb-slug" class="field" type="text" placeholder="slug (kebab-case)">
+        <input id="rb-title" class="field grow" type="text" placeholder="title">
+        <button id="rb-save" class="btn primary">save</button>
+      </div>
+      <textarea id="rb-content" class="rb-editor" placeholder="# Markdown content…"></textarea>
+      <div id="rb-msg" class="msg-line"></div>
+    </section>
+  </main>
+  <script src="/ops-common.js"></script>
+  <script src="/runbooks.js"></script>
+</body>
+</html>
